@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="mrbd-web-app-capable" content="yes">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glass Rep Counter — Hands-free Workout Sets</title>
+<meta name="description" content="Workout rep counter with sets, rest timer, audio cues and set history. Big-number HUD for smart glasses. Not a medical device.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#A3E635">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">REP <span>COUNTER</span></div>
+  <div class="clock" id="clock" aria-live="polite">--:--</div>
+</header>
+
+<div class="setup">
+  <label for="exercise">Exercise</label>
+  <select id="exercise" aria-label="Exercise">
+    <option>Push-ups</option><option>Squats</option><option>Sit-ups</option>
+    <option>Pull-ups</option><option>Lunges</option><option>Burpees</option>
+  </select>
+  <div class="rest-picker" aria-label="Rest seconds">
+    <button id="restDec" class="control" type="button" aria-label="Less rest">−</button>
+    <span id="restVal">60</span>
+    <button id="restInc" class="control" type="button" aria-label="More rest">+</button>
+  </div>
+</div>
+
+<main>
+  <div class="phase-label" id="phaseLabel" aria-live="polite">Push-ups</div>
+  <div class="count" id="count" aria-live="polite">0</div>
+  <div class="set-line" id="setline">Set 1 · 0 total</div>
+  <div class="progress-wrap" aria-hidden="true"><div class="progress" id="progressBar"></div></div>
+
+  <div class="controls">
+    <button id="minus" class="control" type="button" aria-label="Remove rep">−1</button>
+    <button id="tap" class="control primary" type="button" aria-label="Add rep">+1 REP</button>
+    <button id="nextset" class="control" type="button">NEXT SET</button>
+  </div>
+
+  <div class="foot">
+    <button id="reset" class="control" type="button">RESET</button>
+    <button id="cue" class="control" type="button">SOUND: ON</button>
+    <button id="voice" class="control" type="button">VOICE: ON</button>
+    <button id="historyBtn" class="control" type="button">HISTORY</button>
+  </div>
+</main>
+
+<div id="historyPanel" class="history-panel" hidden>
+  <div class="history-item" id="historyList"></div>
+</div>
+
+<div class="status-line" id="statusLine">Select exercise, tap +1 REP. Space adds a rep. RESET starts over.</div>
+<p class="disclaimer">General wellness estimates · not medical advice · stored on your device</p>
+
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+  var APP = "glass-rep-counter";
+  var RC = (typeof window !== "undefined" && window.RepCounter) || null;
+  var store = null;
+  try { store = window.localStorage; } catch (e) { store = null; }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var DEFAULT_REST = 60, REST_STEP = 15, REST_MIN = 15, REST_MAX = 180;
+
+  // --- Persistent prefs --------------------------------------------------
+  var prefs = { sound: true, voice: true, rest: DEFAULT_REST };
+  if (store) {
+    try {
+      var p = JSON.parse(store.getItem("rep-counter-prefs") || "null");
+      if (p) prefs = { sound: p.sound !== false, voice: p.voice !== false, rest: p.rest || DEFAULT_REST };
+    } catch (e) {}
+  }
+  function savePrefs() {
+    if (store) { try { store.setItem("rep-counter-prefs", JSON.stringify(prefs)); } catch (e) {} }
+  }
+
+  // --- Workout model -----------------------------------------------------
+  var workout = RC ? RC.createWorkout({ restSeconds: prefs.rest }) : null;
+  if (workout && store) {
+    try {
+      var snap = store.getItem(RC.DEFAULTS.storageKey);
+      if (snap) { var j = JSON.parse(snap); if (j && typeof j === "object" && j.set !== undefined) workout.fromJSON(j); }
+    } catch (e) {}
+  }
+  // keep model rest setting in sync with prefs
+  if (workout) workout.configure({ restSeconds: prefs.rest });
+
+  var restStartAt = workout && workout.phase === "resting" ?
+    (j && Number.isFinite(j.restStartedAt) && j.restStartedAt > 0 ? j.restStartedAt : Date.now() / 1000 - workout.restElapsed) : 0;     // epoch seconds when current rest began
+  var restTickHandle = 0;  // interval id for the rest countdown
+  var lastRestBucket = -1;
+
+  function persist() {
+    if (workout && store && RC) {
+      try { store.setItem(RC.DEFAULTS.storageKey, JSON.stringify(Object.assign(workout.toJSON(), { restStartedAt: restStartAt }))); } catch (e) {}
+    }
+  }
+
+  // --- Clock -------------------------------------------------------------
+  function updateClock() {
+    var d = new Date();
+    $("clock").textContent = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // --- IO: beep + TTS ----------------------------------------------------
+  function beep() {
+    if (!prefs.sound) return;
+    try {
+      var C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      var c = new C(), o = c.createOscillator(), g = c.createGain();
+      o.connect(g); g.connect(c.destination);
+      o.onended = function () { c.close().catch(function () {}); };
+      o.frequency.value = 660; g.gain.value = 0.12; o.start(); o.stop(c.currentTime + 0.06);
+    } catch (e) { /* audio unavailable */ }
+  }
+
+  function speak(text) {
+    if (!prefs.voice || !text) return;
+    try {
+      if (!window.speechSynthesis) return;
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.05;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* TTS unavailable */ }
+  }
+
+  // --- Protocol bus (av-glass BroadcastChannel, read-only reference) -----
+  function bus(cmd, payload) {
+    if (!window.BroadcastChannel) return;
+    try {
+      var msg = {
+        v: 1, id: "msg_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+        source: "hud", app: APP, cmd: cmd, pin: "", timestamp: Date.now(), payload: payload || {}
+      };
+      var channel = new BroadcastChannel("av-glass");
+      channel.postMessage(msg);
+      channel.close();
+    } catch (e) { /* companion not listening */ }
+  }
+  function bindProtocol() {
+    if (!window.BroadcastChannel) return;
+    var ch;
+    try { ch = new BroadcastChannel("av-glass"); } catch (_) { return; }
+    ch.onmessage = function (ev) {
+      var m = ev.data;
+      if (!m || m.v !== 1) return;
+      if (m.app !== APP && m.app !== "*") return;
+      if (m.cmd === "setExercise" && m.payload && typeof m.payload.exercise === "string") {
+        configureExercise(m.payload.exercise, true);
+      } else if (m.cmd === "resetReps") {
+        resetAll(true);
+      } else if (m.cmd === "ping") {
+        try {
+          ch.postMessage({
+            v: 1, id: "pong_" + Date.now() + "_" + Math.floor(Math.random() * 999),
+            source: "hud", app: APP, cmd: "pong", pin: m.pin || "", timestamp: Date.now(),
+            payload: { status: workout ? workout.status : "idle", set: workout ? workout.set : 0, reps: workout ? workout.reps : 0 }
+          });
+        } catch (_) {}
+      }
+    };
+  }
+
+  // --- Render ------------------------------------------------------------
+  function render() {
+    var phaseLabel = $("phaseLabel");
+    var count = $("count");
+    var setline = $("setline");
+    var progressBar = $("progressBar");
+    var statusLine = $("statusLine");
+
+    if (!workout) {
+      phaseLabel.textContent = "Rep Counter";
+      count.textContent = "—"; setline.textContent = ""; progressBar.style.width = "0%";
+      statusLine.textContent = "Load error. Refresh the page.";
+      return;
+    }
+
+    if (workout.phase === "resting") {
+      var rest = workout.currentRest();
+      phaseLabel.textContent = "REST";
+      phaseLabel.classList.remove("neutral");
+      count.textContent = RC.formatTime(rest ? rest.remaining : 0);
+      count.classList.add("resting");
+      setline.textContent = "Set " + workout.set + " · done — next set coming up";
+      progressBar.style.width = Math.round((rest ? (1 - rest.fraction) : 0) * 100) + "%";
+      $("nextset").textContent = "SKIP";
+      $("tap").disabled = true; $("minus").disabled = true;
+      statusLine.textContent = "Rest in progress. NEXT SET skips to the next set.";
+    } else {
+      phaseLabel.textContent = workout.exercise;
+      phaseLabel.classList.add("neutral");
+      count.textContent = String(workout.reps);
+      count.classList.remove("resting");
+      setline.textContent = "Set " + workout.set + " · " + workout.total + " total";
+      progressBar.style.width = "0%";
+      $("nextset").textContent = "NEXT SET";
+      $("tap").disabled = false; $("minus").disabled = false;
+      if (workout.status === "idle") {
+        statusLine.textContent = "Tap +1 REP to begin. Space adds a rep. RESET starts over.";
+      } else {
+        statusLine.textContent = "";
+      }
+    }
+  }
+
+  // --- Rest timer loop ---------------------------------------------------
+  function startRestTick() {
+    stopRestTick();
+    lastRestBucket = -1;
+    if (!restStartAt) restStartAt = Date.now() / 1000;
+    function frame() {
+      if (!workout || workout.phase !== "resting") { stopRestTick(); return; }
+      var elapsed = (Date.now() / 1000) - restStartAt;
+      var rest = workout.setRestElapsed(elapsed);
+      if (rest) {
+        // announce each whole-second crossing of the rest tick interval
+        var bucket = Math.ceil(rest.remaining / (workout.cfg.restTickInterval || 15));
+        if (bucket !== lastRestBucket && bucket >= 0) {
+          var cue = RC.restTickText(Math.ceil(rest.remaining), workout.cfg.restTickInterval || 15);
+          if (cue) speak(cue);
+          lastRestBucket = bucket;
+        }
+      }
+      if (rest && rest.complete) {
+        stopRestTick();
+        restStartAt = 0;
+        workout.advanceToNextSet();
+        speak(RC.restEndText());
+        bus("setComplete", { set: workout.set, reason: "restAuto" });
+        persist();
+        render();
+        return; // rest finished -> stop ticking
+      }
+      render();
+      restTickHandle = setTimeout(frame, 250);
+    }
+    frame();
+  }
+
+  function stopRestTick() {
+    if (restTickHandle) { clearTimeout(restTickHandle); restTickHandle = 0; }
+  }
+
+  // --- Actions -----------------------------------------------------------
+  function addRep() {
+    if (!workout || workout.phase !== "counting") return;
+    if (workout.status !== "active") workout.start();
+    var r = workout.addRep();
+    beep();
+    if (r.cue) speak(r.cue);
+    bus("rep", { reps: workout.reps, total: workout.total });
+    persist();
+    render();
+  }
+
+  function subRep() {
+    if (!workout || workout.phase !== "counting") return;
+    workout.subRep();
+    beep();
+    persist();
+    render();
+  }
+
+  function nextSet() {
+    if (!workout) return;
+    if (workout.phase === "counting") {
+      // end the set, begin rest
+      var r = workout.completeSet();
+      restStartAt = Date.now() / 1000;
+      bus("setComplete", { set: r.entry.set, reps: r.entry.reps, total: r.entry.total });
+      persist();
+      startRestTick();
+      speak(r.setEndCue + " " + r.restStartCue);
+      render();
+    } else if (workout.phase === "resting") {
+      // skip rest, go to next set immediately
+      workout.skipRest();
+      restStartAt = 0;
+      bus("nextSet", { set: workout.set, skippedRest: true });
+      persist();
+      speak("Skipped. Set " + workout.set);
+      stopRestTick();
+      render();
+    }
+  }
+
+  function resetAll(remote) {
+    stopRestTick();
+    restStartAt = 0;
+    if (workout) {
+      workout.reset();
+      if (remote !== true) bus("resetReps", {});
+      persist();
+    }
+    $("exercise").value = workout ? workout.exercise : "Push-ups";
+    $("historyPanel").hidden = true;
+    refreshToggles();
+    render();
+  }
+
+  function configureExercise(v, remote) {
+    if (!workout) return;
+    workout.configure({ exercise: v });
+    $("exercise").value = workout.exercise;
+    if (remote !== true) bus("setExercise", { exercise: workout.exercise });
+    persist();
+    render();
+  }
+
+  function setRest(n) {
+    n = Number(n);
+    if (!Number.isFinite(n)) n = DEFAULT_REST;
+    prefs.rest = Math.max(REST_MIN, Math.min(REST_MAX, n - (n % REST_STEP)));
+    if (prefs.rest < REST_MIN) prefs.rest = REST_MIN;
+    $("restVal").textContent = prefs.rest;
+    savePrefs();
+    if (workout) workout.configure({ restSeconds: prefs.rest });
+    persist();
+    render();
+  }
+
+  function toggleSound() { prefs.sound = !prefs.sound; savePrefs(); refreshToggles(); render(); beep(); }
+  function toggleVoice() { prefs.voice = !prefs.voice; savePrefs(); refreshToggles(); }
+  function refreshToggles() {
+    $("cue").textContent = "SOUND: " + (prefs.sound ? "ON" : "OFF");
+    $("cue").classList.toggle("toggle-on", prefs.sound);
+    $("voice").textContent = "VOICE: " + (prefs.voice ? "ON" : "OFF");
+    $("voice").classList.toggle("toggle-on", prefs.voice);
+  }
+
+  function toggleHistory() {
+    var panel = $("historyPanel");
+    var showing = !panel.hidden;
+    panel.hidden = showing;
+    $("historyBtn").textContent = showing ? "HISTORY" : "HISTORY";
+    if (!showing) renderHistory();
+  }
+
+  function renderHistory() {
+    var list = $("historyList");
+    var h = workout ? workout.history : [];
+    if (!h.length) {
+      list.innerHTML = '<div class="history-empty">No sets completed yet.</div>';
+      return;
+    }
+    var html = "";
+    for (var i = 0; i < h.length; i++) {
+      var e = h[i];
+      html += '<div class="h-row"><span class="h-set">Set ' + e.set + '</span>' +
+        '<span class="h-rep">' + e.reps + ' reps</span>' +
+        '<span class="h-total">· ' + e.total + ' total</span></div>';
+    }
+    list.innerHTML = html;
+  }
+
+  // --- Bind events -------------------------------------------------------
+  $("tap").addEventListener("click", addRep);
+  $("minus").addEventListener("click", subRep);
+  $("nextset").addEventListener("click", nextSet);
+  $("reset").addEventListener("click", resetAll);
+  $("cue").addEventListener("click", toggleSound);
+  $("voice").addEventListener("click", toggleVoice);
+  $("historyBtn").addEventListener("click", toggleHistory);
+  $("restInc").addEventListener("click", function () { setRest(prefs.rest + REST_STEP); });
+  $("restDec").addEventListener("click", function () { setRest(prefs.rest - REST_STEP); });
+
+  $("exercise").addEventListener("change", function () {
+    if (workout) configureExercise(this.value);
+  });
+  // initialise exercise dropdown to current model
+  if (workout) $("exercise").value = workout.exercise;
+
+  // Keyboard: Space = +1 rep (counting only), Escape = reset.
+  document.addEventListener("keydown", function (e) {
+    var tag = e.target.tagName;
+    if (e.key === " " ) {
+      if (tag === "BUTTON" || tag === "SELECT") return;
+      e.preventDefault();
+      addRep();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      resetAll();
+    }
+  });
+
+  // --- Init --------------------------------------------------------------
+  setRest(prefs.rest);
+  // resume a previously-persisted rest countdown if the tab was reloaded mid-set
+  if (workout && workout.phase === "resting" && workout.status === "active") {
+    startRestTick();
+  } else if (workout) {
+    workout.start();
+  }
+  render();
+  renderHistory();
+  refreshToggles();
+  bindProtocol();
+  persist();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>
