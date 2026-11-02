@@ -1,0 +1,47 @@
+{
+ "HERO": "a big rep number glyph inside a rounded square with a set counter dot row",
+ "items": [
+  {
+   "id": "ui-rep-number",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "The big rep number glyph showing 8. Glanceable lime-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous lime line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, lime #A3E635, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Rep Counter P0 build, ui set."
+  },
+  {
+   "id": "ui-set-dots",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "Set dot row in five states. Glanceable lime-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous lime line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, lime #A3E635, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Rep Counter P0 build, ui set."
+  },
+  {
+   "id": "ui-rest-ring",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "Rest timer ring. Glanceable lime-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous lime line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, lime #A3E635, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Rep Counter P0 build, ui set."
+  },
+  {
+   "id": "ui-exercise-icons",
+   "group": "ui",
+   "w": 1344,
+   "h": 768,
+   "prompt": "Six exercise line icons: squat, push-up, lunge, curl, press, plank. Glanceable lime-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous lime line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Full-bleed composition, palette panel #0F172A, text #FFFFFF, lime #A3E635, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1344×768. For the Rep Counter P0 build, ui set."
+  },
+  {
+   "id": "store-lifestyle",
+   "group": "store",
+   "w": 768,
+   "h": 1344,
+   "prompt": "Person in a home gym wearing glasses mid-squat. Glanceable lime-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous lime line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Full-bleed composition, palette panel #0F172A, text #FFFFFF, lime #A3E635, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 768×1344. For the Rep Counter P0 build, store set."
+  },
+  {
+   "id": "ui-audio-only",
+   "group": "ui",
+   "w": 1024,
+   "h": 1024,
+   "prompt": "Audio-only mode glyph. Glanceable lime-accent HUD over real life, calm and sparse, one idea per card; minimal monochrome HUD: white text and luminous lime line glyphs on a dark translucent panel, 2 px strokes and large shapes that read at arm's length on a 600×600 additive glasses display, floating over the wearer's real first-person view. Single subject centred on a plain black background, palette panel #0F172A, text #FFFFFF, lime #A3E635, dim #64748B. Lighting: natural light of the real scene, HUD self-lit with a faint glow. 1024×1024. For the Rep Counter P0 build, ui set."
+  }
+ ]
+}
