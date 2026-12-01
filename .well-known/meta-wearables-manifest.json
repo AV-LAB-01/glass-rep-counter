@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Glass Rep Counter",
+  "description": "Workout rep counter with sets, rest timer, audio cues and set history. Big-number HUD for smart glasses. Not a medical device.",
+  "appearance": {
+    "theme_color": "#A3E635",
+    "icon": {
+      "src": "icon-192.png",
+      "type": "monochrome"
+    }
+  }
+}
